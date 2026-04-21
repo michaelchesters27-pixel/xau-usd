@@ -1,0 +1,13 @@
+{
+  "name": "xauusd-liquidity-sweep-scanner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Background-running XAU/USD liquidity sweep + reclaim scanner",
+  "scripts": {
+    "start": "netlify dev"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.8",
+    "luxon": "^3.5.0"
+  }
+}

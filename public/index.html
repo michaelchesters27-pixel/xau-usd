@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XAU/USD Liquidity Sweep Scanner</title>
+  <style>
+    :root {
+      --bg: #08101a;
+      --panel: #101a27;
+      --panel-2: #152233;
+      --border: #233449;
+      --text: #edf2f7;
+      --muted: #9fb0c4;
+      --green: #16c784;
+      --red: #ea3943;
+      --amber: #ffb020;
+      --blue: #4da3ff;
+      --grey: #7c8da1;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top, #122136 0%, var(--bg) 56%);
+      color: var(--text);
+    }
+    .wrap { max-width: 1380px; margin: 0 auto; padding: 22px; }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:20px; }
+    h1 { margin:0; font-size:31px; line-height:1.06; }
+    .sub { color:var(--muted); margin-top:6px; font-size:14px; max-width:900px; }
+    .actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .chip, button { border-radius:999px; padding:11px 15px; font-size:13px; border:1px solid var(--border); background:rgba(255,255,255,0.04); color:var(--text); }
+    .chip { color:var(--muted); }
+    .chip strong { color:var(--text); }
+    button { cursor:pointer; font-weight:800; background:linear-gradient(180deg, #1a73e8, #1159bb); color:white; border:none; box-shadow:0 10px 28px rgba(17,89,187,0.32); }
+    button.secondary { background:rgba(255,255,255,0.05); color:var(--text); border:1px solid var(--border); box-shadow:none; }
+    button.warn { background:linear-gradient(180deg, #636c77, #474f59); box-shadow:none; }
+    button:disabled { opacity:0.65; cursor:wait; }
+    .grid { display:grid; grid-template-columns:1.8fr 1fr; gap:18px; }
+    .card { background:linear-gradient(180deg, rgba(255,255,255,0.025), rgba(255,255,255,0.012)); border:1px solid var(--border); border-radius:24px; padding:20px; box-shadow:0 18px 50px rgba(0,0,0,0.26); }
+    .hero { padding:24px; }
+    .state-row { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:12px; }
+    .state-badge { display:inline-flex; padding:10px 14px; border-radius:999px; border:1px solid transparent; text-transform:uppercase; letter-spacing:.08em; font-size:12px; font-weight:800; }
+    .state-BUY_STOP_IDEA, .status-WIN { background:rgba(22,199,132,0.12); border-color:rgba(22,199,132,0.28); color:#71efbf; }
+    .state-SELL_STOP_IDEA, .status-LOSS { background:rgba(234,57,67,0.12); border-color:rgba(234,57,67,0.28); color:#ff8d95; }
+    .state-BUILDING, .status-BUILDING { background:rgba(255,176,32,0.12); border-color:rgba(255,176,32,0.28); color:#ffd27c; }
+    .state-MONITORING, .state-OFF_WINDOW, .state-NO_TRADE, .status-WAITING, .status-TRIGGERED, .status-EXPIRED, .status-INVALIDATED {
+      background:rgba(124,141,161,0.14); border-color:rgba(124,141,161,0.26); color:#d3dceb;
+    }
+    .hero h2 { margin:8px 0 6px; font-size:33px; line-height:1; }
+    .summary { color:var(--muted); font-size:15px; line-height:1.58; }
+    .bar-shell { width:100%; height:14px; background:#0f141c; border:1px solid var(--border); border-radius:999px; overflow:hidden; margin:14px 0 10px; }
+    .bar-fill { height:100%; width:0%; border-radius:999px; background:linear-gradient(90deg, var(--grey), var(--amber), var(--green)); transition:width .35s ease; }
+    .tiny { color:var(--muted); font-size:13px; }
+    .metrics, .stats-grid, .levels-grid, .settings-grid, .info-grid { display:grid; gap:12px; }
+    .metrics { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+    .stats-grid { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+    .levels-grid, .info-grid { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+    .settings-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    .metric { background:var(--panel-2); border:1px solid var(--border); border-radius:18px; padding:14px 15px; }
+    .label { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; margin-bottom:6px; }
+    .value { font-size:22px; font-weight:800; line-height:1.2; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .checklist { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin-top:14px; }
+    .check-item { background:var(--panel-2); border:1px solid var(--border); border-radius:16px; padding:12px 14px; display:flex; gap:10px; align-items:center; min-height:56px; }
+    .dot { width:12px; height:12px; border-radius:999px; flex:0 0 auto; }
+    .pass { background:var(--green); }
+    .fail { background:var(--red); }
+    .section-title { margin:0 0 14px; font-size:18px; }
+    .stack { display:flex; flex-direction:column; gap:18px; }
+    .panel-row { display:grid; grid-template-columns:1.35fr 1fr; gap:18px; margin-top:18px; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { padding:12px 10px; border-bottom:1px solid rgba(255,255,255,0.06); text-align:left; font-size:14px; }
+    th { color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-size:12px; }
+    .empty { text-align:center; color:var(--muted); padding:20px 10px; }
+    .field { display:flex; flex-direction:column; gap:7px; }
+    .field label { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; }
+    .field input { background:#0f141c; color:var(--text); border:1px solid var(--border); border-radius:12px; padding:11px 12px; font:inherit; }
+    .settings-full { grid-column:1 / -1; }
+    .toggle { display:flex; align-items:center; gap:18px; flex-wrap:wrap; border:1px solid var(--border); border-radius:12px; padding:11px 12px; background:#0f141c; }
+    .settings-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+    .notice { margin-top:10px; color:var(--muted); font-size:13px; }
+    @media (max-width: 1024px) {
+      .grid, .panel-row { grid-template-columns:1fr; }
+      .stats-grid, .metrics, .levels-grid, .info-grid, .settings-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 720px) {
+      .wrap { padding:16px; }
+      h1 { font-size:26px; }
+      .hero h2 { font-size:28px; }
+      .stats-grid, .metrics, .levels-grid, .info-grid, .settings-grid, .checklist { grid-template-columns:1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>XAU/USD Liquidity Sweep Scanner</h1>
+        <div class="sub">Background-running XAU/USD scanner using H1 directional filter, M15 key-level context, M5 sweep/reclaim trigger, Buy Stop or Sell Stop ideas, and post-idea outcome tracking.</div>
+      </div>
+      <div class="actions">
+        <div class="chip" id="lastScanChip">Last scan: --</div>
+        <div class="chip" id="nextScanChip">Next scan: --</div>
+        <div class="chip"><strong id="profileChip">DEFAULT</strong></div>
+        <button id="scanBtn">Run Scan Now</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <section class="card hero">
+        <div class="state-row">
+          <div>
+            <div class="state-badge state-OFF_WINDOW" id="stateBadge">OFF WINDOW</div>
+            <h2 id="stateTitle">Waiting for first scan</h2>
+          </div>
+          <div class="tiny" id="priceBlock">XAU/USD: --</div>
+        </div>
+        <div class="summary" id="summaryText">This scanner runs on Netlify in the background and does not need the browser tab open to keep scanning and monitoring ideas.</div>
+        <div class="bar-shell"><div class="bar-fill" id="progressFill"></div></div>
+        <div class="tiny"><span id="progressLabel">0%</span> of locked criteria fulfilled</div>
+        <div class="checklist" id="checklist"></div>
+      </section>
+
+      <aside class="card">
+        <h3 class="section-title">Trade Panel</h3>
+        <div class="metrics">
+          <div class="metric"><div class="label">Direction</div><div class="value" id="tradeDirection">--</div></div>
+          <div class="metric"><div class="label">Order Type</div><div class="value" id="tradeOrderType">--</div></div>
+          <div class="metric"><div class="label">Status Model</div><div class="value" id="targetModel">TP1 1.5R / TP2 3.0R</div></div>
+        </div>
+        <div class="metrics" style="margin-top:12px;">
+          <div class="metric"><div class="label">Entry</div><div class="value mono" id="tradeEntry">--</div></div>
+          <div class="metric"><div class="label">Stop</div><div class="value mono" id="tradeStop">--</div></div>
+          <div class="metric"><div class="label">Valid Until</div><div class="value mono" id="tradeExpiry">--</div></div>
+        </div>
+        <div class="metrics" style="margin-top:12px;">
+          <div class="metric"><div class="label">TP1</div><div class="value mono" id="tradeTp1">--</div></div>
+          <div class="metric"><div class="label">TP2</div><div class="value mono" id="tradeTp2">--</div></div>
+          <div class="metric"><div class="label">Actionable</div><div class="value" id="tradeActionable">--</div></div>
+        </div>
+        <div class="notice">TP1 = win threshold. TP2 is the extended runner target. The backend keeps monitoring ideas after creation.</div>
+      </aside>
+    </div>
+
+    <div class="panel-row">
+      <div class="stack">
+        <section class="card">
+          <h3 class="section-title">Current Read</h3>
+          <div class="info-grid">
+            <div class="metric"><div class="label">H1 Filter</div><div class="value" id="biasValue">--</div></div>
+            <div class="metric"><div class="label">Session</div><div class="value" id="sessionValue">--</div></div>
+            <div class="metric"><div class="label">Target Model</div><div class="value" id="targetModel2">--</div></div>
+            <div class="metric"><div class="label">Trend Context</div><div class="value" id="trendValue">--</div></div>
+            <div class="metric"><div class="label">Level Context</div><div class="value" id="pullbackValue">--</div></div>
+            <div class="metric"><div class="label">Confirmation</div><div class="value" id="confirmationValue">--</div></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3 class="section-title">Scanner Levels</h3>
+          <div class="levels-grid">
+            <div class="metric"><div class="label">H1 EMA Fast</div><div class="value mono" id="emaFastValue">--</div></div>
+            <div class="metric"><div class="label">H1 EMA Slow</div><div class="value mono" id="emaSlowValue">--</div></div>
+            <div class="metric"><div class="label">Current Price</div><div class="value mono" id="currentPrice">--</div></div>
+            <div class="metric"><div class="label">Asia Range</div><div class="value mono" id="asiaValue">--</div></div>
+            <div class="metric"><div class="label">Prev Day Range</div><div class="value mono" id="prevDayValue">--</div></div>
+            <div class="metric"><div class="label">Round Levels</div><div class="value mono" id="roundValue">--</div></div>
+            <div class="metric"><div class="label">ATR</div><div class="value mono" id="atrValue">--</div></div>
+            <div class="metric"><div class="label">Swept Level</div><div class="value" id="sweptLevelValue">--</div></div>
+            <div class="metric"><div class="label">Trigger Price</div><div class="value mono" id="triggerValue">--</div></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3 class="section-title">Reasoning</h3>
+          <div class="summary" id="reasoningBox">Waiting for scan...</div>
+        </section>
+
+        <section class="card">
+          <h3 class="section-title">Past Ideas</h3>
+          <div style="overflow:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>State</th>
+                  <th>Dir</th>
+                  <th>Entry</th>
+                  <th>Stop</th>
+                  <th>TP1</th>
+                  <th>TP2</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="historyBody"><tr><td colspan="8" class="empty">No history yet.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="stack">
+        <section class="card">
+          <h3 class="section-title">Performance</h3>
+          <div class="stats-grid">
+            <div class="metric"><div class="label">Total Ideas</div><div class="value" id="statTotal">0</div></div>
+            <div class="metric"><div class="label">Wins</div><div class="value" id="statWins">0</div></div>
+            <div class="metric"><div class="label">Losses</div><div class="value" id="statLosses">0</div></div>
+            <div class="metric"><div class="label">Win Rate</div><div class="value" id="statWinRate">0%</div></div>
+            <div class="metric"><div class="label">Active</div><div class="value" id="statActive">0</div></div>
+            <div class="metric"><div class="label">Expired</div><div class="value" id="statExpired">0</div></div>
+            <div class="metric"><div class="label">Invalidated</div><div class="value" id="statInvalidated">0</div></div>
+            <div class="metric"><div class="label">Building</div><div class="value" id="statBuilding">0</div></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3 class="section-title">Runtime Settings</h3>
+          <div class="settings-grid" id="settingsGrid">
+            <div class="field"><label>Light Window Start</label><input id="lightStart" type="time" /></div>
+            <div class="field"><label>Light Window End</label><input id="lightEnd" type="time" /></div>
+            <div class="field"><label>Active Window 1 Start</label><input id="active1Start" type="time" /></div>
+            <div class="field"><label>Active Window 1 End</label><input id="active1End" type="time" /></div>
+            <div class="field"><label>Active Window 2 Start</label><input id="active2Start" type="time" /></div>
+            <div class="field"><label>Active Window 2 End</label><input id="active2End" type="time" /></div>
+            <div class="field"><label>Light Scan Interval</label><input id="lightScanIntervalMin" type="number" min="1" step="1" /></div>
+            <div class="field"><label>Active Scan Interval</label><input id="activeScanIntervalMin" type="number" min="1" step="1" /></div>
+            <div class="field"><label>Monitor Start</label><input id="monitorStart" type="time" /></div>
+            <div class="field"><label>Monitor End</label><input id="monitorEnd" type="time" /></div>
+            <div class="field"><label>Monitor Scan Interval</label><input id="monitorScanIntervalMin" type="number" min="1" step="1" /></div>
+            <div class="field"><label>H1 EMA Fast</label><input id="biasEmaFast" type="number" min="1" step="1" /></div>
+            <div class="field"><label>H1 EMA Slow</label><input id="biasEmaSlow" type="number" min="1" step="1" /></div>
+            <div class="field"><label>ATR Length</label><input id="atrLength" type="number" min="1" step="1" /></div>
+            <div class="field"><label>H1 Refresh (mins)</label><input id="h1RefreshIntervalMin" type="number" min="1" step="1" /></div>
+            <div class="field"><label>M15 Refresh (mins)</label><input id="m15RefreshIntervalMin" type="number" min="1" step="1" /></div>
+            <div class="field"><label>Asia Start</label><input id="asiaSessionStart" type="time" /></div>
+            <div class="field"><label>Asia End</label><input id="asiaSessionEnd" type="time" /></div>
+            <div class="field"><label>Round Step ($)</label><input id="roundNumberStep" type="number" min="1" step="1" /></div>
+            <div class="field"><label>Level Tolerance ($)</label><input id="levelTolerance" type="number" min="0.1" step="0.1" /></div>
+            <div class="field"><label>Min Sweep ($)</label><input id="minSweepDistance" type="number" min="0.1" step="0.1" /></div>
+            <div class="field"><label>M5 Sweep Lookback</label><input id="triggerSweepLookback" type="number" min="2" step="1" /></div>
+            <div class="field"><label>Trigger Body Min</label><input id="triggerBodyPctMin" type="number" min="0" max="1" step="0.05" /></div>
+            <div class="field"><label>Trigger Wick Min</label><input id="triggerWickPctMin" type="number" min="0" max="1" step="0.05" /></div>
+            <div class="field"><label>Entry Buffer ($)</label><input id="entryBuffer" type="number" min="0" step="0.1" /></div>
+            <div class="field"><label>Stop Buffer ($)</label><input id="stopBuffer" type="number" min="0" step="0.1" /></div>
+            <div class="field"><label>Stop ATR Sanity</label><input id="stopAtrSanityMultiple" type="number" min="0.1" step="0.1" /></div>
+            <div class="field"><label>Idea Validity (minutes)</label><input id="ideaValidityMinutes" type="number" min="1" step="1" /></div>
+            <div class="field"><label>TP1 R</label><input id="tp1RR" type="number" min="0.1" step="0.1" /></div>
+            <div class="field"><label>TP2 R</label><input id="tp2RR" type="number" min="0.1" step="0.1" /></div>
+            <div class="field settings-full"><label>Monitor / Reclaim / Weekend</label>
+              <div class="toggle">
+                <label><input type="checkbox" id="monitorEnabled" /> Monitor enabled</label>
+                <label><input type="checkbox" id="requireLevelReclaim" /> Require reclaim / reject close</label>
+                <label><input type="checkbox" id="weekendScanning" /> Weekend scan</label>
+              </div>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button class="secondary" id="saveSettingsBtn">Save Settings</button>
+            <button class="warn" id="resetSettingsBtn">Reset Default</button>
+          </div>
+          <div class="notice" id="settingsNotice">Settings are loaded from Supabase.</div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const qs = (id) => document.getElementById(id);
+    const fmtPrice = (v) => (v === null || v === undefined || v === '' ? '--' : Number(v).toFixed(2));
+    const fmtPlain = (v) => (v === null || v === undefined || v === '' ? '--' : String(v));
+    const fmtTime = (iso) => {
+      if (!iso) return '--';
+      try {
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return '--';
+        return d.toLocaleString('en-GB', { hour12: false });
+      } catch { return '--'; }
+    };
+    const statusClass = (value, prefix = 'state') => `${prefix}-${String(value || 'OFF_WINDOW').replace(/[^A-Z0-9_]/gi, '_')}`;
+
+    function renderChecklist(items = []) {
+      const el = qs('checklist');
+      if (!items.length) {
+        el.innerHTML = '<div class="tiny">No checklist yet.</div>';
+        return;
+      }
+      el.innerHTML = items.map((item) => `
+        <div class="check-item">
+          <div class="dot ${item.passed ? 'pass' : 'fail'}"></div>
+          <div>${item.label}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderHistory(rows = []) {
+      const body = qs('historyBody');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="8" class="empty">No history yet.</td></tr>';
+        return;
+      }
+      body.innerHTML = rows.map((row) => {
+        const time = fmtTime(row.scan_time || row.created_at);
+        const dir = row.direction || '--';
+        return `
+          <tr>
+            <td>${time}</td>
+            <td>${row.state || '--'}</td>
+            <td>${dir}</td>
+            <td class="mono">${fmtPrice(row.entry)}</td>
+            <td class="mono">${fmtPrice(row.stop)}</td>
+            <td class="mono">${fmtPrice(row.tp1)}</td>
+            <td class="mono">${fmtPrice(row.tp2)}</td>
+            <td><span class="state-badge ${statusClass(row.status, 'status')}">${row.status || '--'}</span></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderDashboard(scanner) {
+      if (!scanner) return;
+      const state = scanner.state || 'OFF_WINDOW';
+      qs('stateBadge').className = `state-badge ${statusClass(state)}`;
+      qs('stateBadge').textContent = state.replaceAll('_', ' ');
+      qs('stateTitle').textContent = state.replaceAll('_', ' ');
+      qs('summaryText').textContent = scanner.summary || '--';
+      qs('lastScanChip').textContent = `Last scan: ${fmtTime(scanner.lastScanAt)}`;
+      qs('nextScanChip').textContent = `Next scan: ${scanner.nextScanText || '--'}`;
+      qs('profileChip').textContent = scanner.settingsProfile || '--';
+      qs('priceBlock').textContent = `XAU/USD: ${fmtPrice(scanner.price)}`;
+      qs('progressFill').style.width = `${scanner.progressPercent || 0}%`;
+      qs('progressLabel').textContent = `${scanner.progressPercent || 0}%`;
+      renderChecklist(scanner.checklist || []);
+
+      const trade = scanner.trade || {};
+      qs('tradeDirection').textContent = fmtPlain(trade.direction);
+      qs('tradeOrderType').textContent = fmtPlain(trade.orderType);
+      qs('targetModel').textContent = scanner.targetModel || '--';
+      qs('tradeEntry').textContent = fmtPrice(trade.entry);
+      qs('tradeStop').textContent = fmtPrice(trade.stop);
+      qs('tradeTp1').textContent = fmtPrice(trade.tp1);
+      qs('tradeTp2').textContent = fmtPrice(trade.tp2);
+      qs('tradeExpiry').textContent = fmtTime(trade.validUntil);
+      qs('tradeActionable').textContent = trade.actionable ? 'YES' : 'NO';
+
+      qs('biasValue').textContent = fmtPlain(scanner.bias);
+      qs('sessionValue').textContent = fmtPlain(scanner.session);
+      qs('targetModel2').textContent = fmtPlain(scanner.targetModel);
+      qs('trendValue').textContent = scanner.trendContext || '--';
+      qs('pullbackValue').textContent = scanner.pullbackContext || '--';
+      qs('confirmationValue').textContent = scanner.confirmationContext || '--';
+
+      const levels = scanner.levels || {};
+      qs('emaFastValue').textContent = fmtPrice(levels.h1EmaFast);
+      qs('emaSlowValue').textContent = fmtPrice(levels.h1EmaSlow);
+      qs('currentPrice').textContent = fmtPrice(levels.currentPrice);
+      qs('asiaValue').textContent = levels.asiaLow != null && levels.asiaHigh != null ? `${fmtPrice(levels.asiaLow)} / ${fmtPrice(levels.asiaHigh)}` : '--';
+      qs('prevDayValue').textContent = levels.prevDayLow != null && levels.prevDayHigh != null ? `${fmtPrice(levels.prevDayLow)} / ${fmtPrice(levels.prevDayHigh)}` : '--';
+      qs('roundValue').textContent = levels.roundBelow != null && levels.roundAbove != null ? `${fmtPrice(levels.roundBelow)} / ${fmtPrice(levels.roundAbove)}` : '--';
+      qs('atrValue').textContent = fmtPrice(levels.atr);
+      qs('sweptLevelValue').textContent = fmtPlain(levels.sweptLevel);
+      qs('triggerValue').textContent = fmtPrice(levels.triggerPrice);
+      qs('reasoningBox').textContent = scanner.reasoning || '--';
+
+      const stats = scanner.stats || {};
+      qs('statTotal').textContent = stats.totalIdeas ?? 0;
+      qs('statWins').textContent = stats.wins ?? 0;
+      qs('statLosses').textContent = stats.losses ?? 0;
+      qs('statWinRate').textContent = `${stats.winRate ?? 0}%`;
+      qs('statActive').textContent = stats.active ?? 0;
+      qs('statExpired').textContent = stats.expired ?? 0;
+      qs('statInvalidated').textContent = stats.invalidated ?? 0;
+      qs('statBuilding').textContent = stats.building ?? 0;
+
+      renderHistory(scanner.ideas || []);
+    }
+
+    function populateSettings(settings = {}) {
+      qs('lightStart').value = settings.lightSessions?.[0]?.start || '07:00';
+      qs('lightEnd').value = settings.lightSessions?.[0]?.end || '08:00';
+      qs('active1Start').value = settings.activeSessions?.[0]?.start || '08:00';
+      qs('active1End').value = settings.activeSessions?.[0]?.end || '10:30';
+      qs('active2Start').value = settings.activeSessions?.[1]?.start || '13:30';
+      qs('active2End').value = settings.activeSessions?.[1]?.end || '16:30';
+      ['lightScanIntervalMin','activeScanIntervalMin','monitorStart','monitorEnd','monitorScanIntervalMin','biasEmaFast','biasEmaSlow','atrLength','h1RefreshIntervalMin','m15RefreshIntervalMin','asiaSessionStart','asiaSessionEnd','roundNumberStep','levelTolerance','minSweepDistance','triggerSweepLookback','triggerBodyPctMin','triggerWickPctMin','entryBuffer','stopBuffer','stopAtrSanityMultiple','ideaValidityMinutes','tp1RR','tp2RR'].forEach((id) => {
+        if (qs(id)) qs(id).value = settings[id] ?? '';
+      });
+      qs('monitorEnabled').checked = !!settings.monitorEnabled;
+      qs('requireLevelReclaim').checked = !!settings.requireLevelReclaim;
+      qs('weekendScanning').checked = !!settings.weekendScanning;
+    }
+
+    function collectSettings() {
+      return {
+        lightSessions: [{ start: qs('lightStart').value, end: qs('lightEnd').value }],
+        activeSessions: [
+          { start: qs('active1Start').value, end: qs('active1End').value },
+          { start: qs('active2Start').value, end: qs('active2End').value },
+        ],
+        lightScanIntervalMin: Number(qs('lightScanIntervalMin').value),
+        activeScanIntervalMin: Number(qs('activeScanIntervalMin').value),
+        monitorStart: qs('monitorStart').value,
+        monitorEnd: qs('monitorEnd').value,
+        monitorScanIntervalMin: Number(qs('monitorScanIntervalMin').value),
+        biasEmaFast: Number(qs('biasEmaFast').value),
+        biasEmaSlow: Number(qs('biasEmaSlow').value),
+        atrLength: Number(qs('atrLength').value),
+        h1RefreshIntervalMin: Number(qs('h1RefreshIntervalMin').value),
+        m15RefreshIntervalMin: Number(qs('m15RefreshIntervalMin').value),
+        asiaSessionStart: qs('asiaSessionStart').value,
+        asiaSessionEnd: qs('asiaSessionEnd').value,
+        roundNumberStep: Number(qs('roundNumberStep').value),
+        levelTolerance: Number(qs('levelTolerance').value),
+        minSweepDistance: Number(qs('minSweepDistance').value),
+        triggerSweepLookback: Number(qs('triggerSweepLookback').value),
+        triggerBodyPctMin: Number(qs('triggerBodyPctMin').value),
+        triggerWickPctMin: Number(qs('triggerWickPctMin').value),
+        entryBuffer: Number(qs('entryBuffer').value),
+        stopBuffer: Number(qs('stopBuffer').value),
+        stopAtrSanityMultiple: Number(qs('stopAtrSanityMultiple').value),
+        ideaValidityMinutes: Number(qs('ideaValidityMinutes').value),
+        tp1RR: Number(qs('tp1RR').value),
+        tp2RR: Number(qs('tp2RR').value),
+        monitorEnabled: qs('monitorEnabled').checked,
+        requireLevelReclaim: qs('requireLevelReclaim').checked,
+        weekendScanning: qs('weekendScanning').checked,
+      };
+    }
+
+    let statePollTimer = null;
+    let pollIntervalMs = 20000;
+
+    async function loadState() {
+      const res = await fetch(`/api/state?_=${Date.now()}`, { cache: 'no-store' });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || 'State load failed');
+      renderDashboard(json.scanner);
+    }
+
+    async function refreshStateSilent() {
+      try { await loadState(); } catch (error) { console.error('State refresh failed:', error); }
+    }
+
+    function startStatePolling() {
+      if (statePollTimer) clearInterval(statePollTimer);
+      statePollTimer = setInterval(() => {
+        if (!document.hidden) refreshStateSilent();
+      }, pollIntervalMs);
+    }
+
+    async function loadSettings() {
+      const res = await fetch('/api/settings');
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || 'Settings load failed');
+      populateSettings(json.settings || {});
+    }
+
+    async function runScan(force = false) {
+      const btn = qs('scanBtn');
+      btn.disabled = true;
+      btn.textContent = 'Running...';
+      try {
+        const res = await fetch(`/api/manual-scan${force ? '?force=1' : ''}`);
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || 'Scan failed');
+        if (json.dashboard?.scanner) renderDashboard(json.dashboard.scanner);
+      } catch (error) {
+        alert(error.message || 'Scan failed');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Run Scan Now';
+      }
+    }
+
+    async function saveSettings() {
+      const btn = qs('saveSettingsBtn');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      qs('settingsNotice').textContent = 'Saving settings...';
+      try {
+        const res = await fetch('/api/save-settings', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(collectSettings()),
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || 'Save failed');
+        populateSettings(json.settings || {});
+        qs('settingsNotice').textContent = 'Settings saved.';
+        await refreshStateSilent();
+      } catch (error) {
+        qs('settingsNotice').textContent = error.message || 'Save failed';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Settings';
+      }
+    }
+
+    async function resetSettings() {
+      const btn = qs('resetSettingsBtn');
+      btn.disabled = true;
+      btn.textContent = 'Resetting...';
+      qs('settingsNotice').textContent = 'Resetting to defaults...';
+      try {
+        const res = await fetch('/api/reset-settings', { method: 'POST' });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || 'Reset failed');
+        populateSettings(json.settings || {});
+        qs('settingsNotice').textContent = 'Defaults restored.';
+        await refreshStateSilent();
+      } catch (error) {
+        qs('settingsNotice').textContent = error.message || 'Reset failed';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Reset Default';
+      }
+    }
+
+    qs('scanBtn').addEventListener('click', () => runScan(true));
+    qs('saveSettingsBtn').addEventListener('click', saveSettings);
+    qs('resetSettingsBtn').addEventListener('click', resetSettings);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStateSilent(); });
+    window.addEventListener('focus', refreshStateSilent);
+
+    Promise.all([loadState(), loadSettings()]).catch((error) => {
+      console.error(error);
+      alert(error.message || 'Failed to load scanner');
+    }).finally(() => startStatePolling());
+  </script>
+</body>
+</html>
